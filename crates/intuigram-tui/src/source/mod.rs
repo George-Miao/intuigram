@@ -1,4 +1,4 @@
-use std::io::{self, Stdout};
+use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -41,6 +41,7 @@ mod events;
 pub(crate) mod graphics;
 mod key_chord;
 mod login;
+mod output;
 mod overlay;
 mod palette;
 mod pointer;
@@ -61,6 +62,7 @@ use graphics::{
 };
 pub use key_chord::{Binding, Key, KeyChord};
 pub use login::{LoginField, LoginInput, LoginPrompt, LoginUi};
+use output::{TerminalOutput, open_terminal_output};
 use overlay::{focus_visible, overlay_open};
 pub(crate) use palette::*;
 use pointer::resolve_pointer;

@@ -16,7 +16,7 @@ pub enum QrLoginAction {
 
 /// Temporary alternate-screen session used during Telegram QR login.
 pub struct QrLoginUi {
-    terminal: Terminal<CrosstermBackend<Stdout>>,
+    terminal: Terminal<CrosstermBackend<TerminalOutput>>,
 }
 
 impl QrLoginUi {

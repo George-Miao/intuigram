@@ -61,7 +61,7 @@ pub enum LoginInput {
 
 /// Temporary alternate-screen session for centered first-run fields.
 pub struct LoginUi {
-    terminal: Terminal<CrosstermBackend<Stdout>>,
+    terminal: Terminal<CrosstermBackend<TerminalOutput>>,
 }
 
 impl LoginUi {

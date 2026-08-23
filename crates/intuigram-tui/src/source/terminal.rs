@@ -2,7 +2,7 @@ use rasterm::{CellPixels, Multiplexer};
 
 /// Active alternate-screen terminal session.
 pub struct TerminalUi {
-    terminal: Terminal<CrosstermBackend<Stdout>>,
+    terminal: Terminal<CrosstermBackend<TerminalOutput>>,
     keymap: EffectiveKeymap,
     view_options: ViewOptions,
     semantics: Vec<SemanticNode>,
@@ -264,43 +264,44 @@ impl Drop for TerminalUi {
     }
 }
 
-pub(super) fn enter_terminal() -> Result<Terminal<CrosstermBackend<Stdout>>> {
+pub(super) fn enter_terminal() -> Result<Terminal<CrosstermBackend<TerminalOutput>>> {
+    let mut output = open_terminal_output().context(InitializeTerminalSnafu)?;
     enable_raw_mode().context(EnableRawModeSnafu)?;
-    let mut stdout = io::stdout();
-    if let Err(source) = execute!(stdout, EnterAlternateScreen) {
+    if let Err(source) = execute!(output, EnterAlternateScreen) {
         let _ = disable_raw_mode();
         return Err(Error::EnterScreen { source });
     }
     if let Err(source) = execute!(
-        stdout,
+        output,
         PushKeyboardEnhancementFlags(terminal_keyboard_flags())
     ) {
-        let _ = execute!(stdout, LeaveAlternateScreen);
+        let _ = execute!(output, LeaveAlternateScreen);
         let _ = disable_raw_mode();
         return Err(Error::EnableKeyboardReporting { source });
     }
-    if let Err(source) = execute!(stdout, EnableMouseCapture) {
-        let _ = execute!(stdout, PopKeyboardEnhancementFlags, LeaveAlternateScreen);
+    if let Err(source) = execute!(output, EnableMouseCapture) {
+        let _ = execute!(output, PopKeyboardEnhancementFlags, LeaveAlternateScreen);
         let _ = disable_raw_mode();
         return Err(Error::EnableMouseReporting { source });
     }
-    match Terminal::new(CrosstermBackend::new(stdout)) {
+    match Terminal::new(CrosstermBackend::new(output)) {
         Ok(terminal) => Ok(terminal),
         Err(source) => {
-            let mut stdout = io::stdout();
-            let _ = execute!(
-                stdout,
-                DisableMouseCapture,
-                PopKeyboardEnhancementFlags,
-                LeaveAlternateScreen
-            );
+            if let Ok(mut output) = open_terminal_output() {
+                let _ = execute!(
+                    output,
+                    DisableMouseCapture,
+                    PopKeyboardEnhancementFlags,
+                    LeaveAlternateScreen
+                );
+            }
             let _ = disable_raw_mode();
             Err(Error::InitializeTerminal { source })
         }
     }
 }
 
-pub(super) fn restore_terminal(terminal: &mut Terminal<CrosstermBackend<Stdout>>) {
+pub(super) fn restore_terminal(terminal: &mut Terminal<CrosstermBackend<TerminalOutput>>) {
     let _ = disable_raw_mode();
     let _ = execute!(
         terminal.backend_mut(),

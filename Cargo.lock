@@ -2046,6 +2046,7 @@ dependencies = [
  "qrcode",
  "rasterm",
  "ratatui",
+ "rustix",
  "snafu",
  "time",
  "vt100",

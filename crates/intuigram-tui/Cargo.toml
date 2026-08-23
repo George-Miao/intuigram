@@ -18,6 +18,7 @@ time.workspace = true
 
 [dev-dependencies]
 image = { workspace = true, features = ["png"] }
+rustix = { workspace = true, features = ["alloc", "fs", "pty"] }
 vt100.workspace = true
 
 [lints]
