@@ -98,7 +98,7 @@ pub(super) fn message_lines(
     message: &MessageView,
     layout: MessageLayout,
     graphics: &mut GraphicsFrame,
-) -> Vec<Line<'static>> {
+) -> RenderedMessage {
     let avatar_padding = avatar_width(graphics, 2);
     let component = if message.details.service.is_some() {
         MessageComponent::Service
@@ -170,7 +170,7 @@ pub(super) fn message_lines(
         message: state,
     };
     let content_start = lines.len();
-    append_content(view, index, message, content, &mut lines, graphics);
+    let inline_media_start = append_content(view, index, message, content, &mut lines, graphics);
     if let Some(bottom) = avatar_bottom.take() {
         let line = lines
             .get_mut(content_start)
@@ -188,7 +188,10 @@ pub(super) fn message_lines(
     if layout.mode == ViewMode::Default && !layout.grouped_with_next {
         lines.push(message_spacing(false));
     }
-    lines
+    RenderedMessage {
+        lines,
+        inline_media_start,
+    }
 }
 
 fn message_heading(
@@ -247,7 +250,7 @@ fn append_content(
     context: ContentContext<'_>,
     lines: &mut Vec<Line<'static>>,
     graphics: &mut GraphicsFrame,
-) {
+) -> Option<usize> {
     let ContentContext {
         layout,
         message: state,
@@ -259,6 +262,7 @@ fn append_content(
     let preview = media_preview(view, message.id);
     let loading = media_preview_is_loading(view, message.id);
     let inline_media = message.details.media.is_some() && (preview.is_some() || loading);
+    let inline_media_start = inline_media.then_some(lines.len());
     let show_body = !body_is_media_fallback(message);
     let media_lines = message
         .details
@@ -302,6 +306,7 @@ fn append_content(
         lines.extend(body_lines);
         lines.extend(media_lines);
     }
+    inline_media_start
 }
 fn body_is_media_fallback(message: &MessageView) -> bool {
     message
@@ -309,15 +314,6 @@ fn body_is_media_fallback(message: &MessageView) -> bool {
         .media
         .as_ref()
         .is_some_and(|media| media.is_fallback_body(&message.body))
-}
-
-pub(super) fn messages_group(previous: &MessageView, current: &MessageView) -> bool {
-    previous.sender == current.sender
-        && previous.direction == current.direction
-        && previous.details.date_label == current.details.date_label
-        && previous.details.service.is_none()
-        && current.details.service.is_none()
-        && current.details.forwarded_from.is_none()
 }
 
 fn reply_preview(view: &View, reply: intuigram_lib::MessageId) -> String {

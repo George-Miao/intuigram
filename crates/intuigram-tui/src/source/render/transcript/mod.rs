@@ -8,8 +8,34 @@ mod rich_text;
 mod service;
 mod window;
 
-use message::{MessageComponent, MessageLayout, message_lines, messages_group};
+use message::{MessageComponent, MessageLayout, message_lines};
 use window::{transcript_window, unread_boundary_index};
+
+struct RenderedMessage {
+    lines: Vec<Line<'static>>,
+    inline_media_start: Option<usize>,
+}
+
+impl RenderedMessage {
+    fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    fn visible_start(&self, height: usize) -> usize {
+        let last_start = self.lines.len().saturating_sub(height);
+        self.inline_media_start
+            .unwrap_or(last_start)
+            .min(last_start)
+    }
+
+    fn into_visible(self, height: usize) -> Vec<Line<'static>> {
+        if self.lines.len() <= height {
+            return self.lines;
+        }
+        let start = self.visible_start(height);
+        self.lines.into_iter().skip(start).take(height).collect()
+    }
+}
 
 pub(in crate::source) fn render_transcript(
     frame: &mut Frame<'_>,
@@ -80,7 +106,7 @@ pub(in crate::source) fn render_transcript(
         .collect::<Vec<_>>();
     let heights = rendered_messages
         .iter()
-        .map(|lines| u16::try_from(lines.len()).unwrap_or(u16::MAX))
+        .map(|message| u16::try_from(message.len()).unwrap_or(u16::MAX))
         .collect::<Vec<_>>();
     let anchor = view
         .active_message
@@ -93,7 +119,8 @@ pub(in crate::source) fn render_transcript(
         view,
         focused,
         range.clone(),
-        &heights,
+        &rendered_messages,
+        anchor,
         semantics,
     );
     let items = rendered_messages
@@ -101,13 +128,11 @@ pub(in crate::source) fn render_transcript(
         .enumerate()
         .skip(range.start)
         .take(range.len())
-        .map(|(index, lines)| {
-            let visible = usize::from(message_area.height);
-            if index == anchor && lines.len() > visible {
-                let hidden = lines.len() - visible;
-                ListItem::new(lines.into_iter().skip(hidden).collect::<Vec<_>>())
+        .map(|(index, message)| {
+            if index == anchor {
+                ListItem::new(message.into_visible(usize::from(message_area.height)))
             } else {
-                ListItem::new(lines)
+                ListItem::new(message.lines)
             }
         });
     frame.render_widget(List::new(items).style(surface_style(focused)), message_area);
@@ -207,13 +232,20 @@ fn render_semantics(
     view: &View,
     focused: bool,
     range: std::ops::Range<usize>,
-    heights: &[u16],
+    rendered_messages: &[RenderedMessage],
+    anchor: usize,
     semantics: &mut Vec<SemanticNode>,
 ) {
     let mut y = area.y;
     for (offset, message) in view.messages[range.clone()].iter().enumerate() {
         let index = range.start + offset;
-        let height = heights[index].min(area.bottom().saturating_sub(y));
+        let rendered_height = u16::try_from(rendered_messages[index].len()).unwrap_or(u16::MAX);
+        let height = rendered_height.min(area.bottom().saturating_sub(y));
+        let visible_start = if index == anchor {
+            rendered_messages[index].visible_start(usize::from(area.height))
+        } else {
+            0
+        };
         semantics.push(SemanticNode {
             role: SemanticRole::Message,
             name: message.body.clone(),
@@ -242,15 +274,23 @@ fn render_semantics(
                 active: view.active_message == Some(index),
                 selected: view.selected_messages.contains(&message.id),
                 focused,
-                bounds: Rect::new(
-                    area.x,
-                    y.saturating_add(2),
-                    area.width,
-                    height.saturating_sub(2),
-                ),
+                bounds: {
+                    let offset = rendered_messages[index]
+                        .inline_media_start
+                        .map_or(2, |start| {
+                            start.saturating_add(1).saturating_sub(visible_start)
+                        });
+                    let offset = u16::try_from(offset).unwrap_or(u16::MAX).min(height);
+                    Rect::new(
+                        area.x,
+                        y.saturating_add(offset),
+                        area.width,
+                        height.saturating_sub(offset),
+                    )
+                },
             });
         }
-        y = y.saturating_add(heights[index]);
+        y = y.saturating_add(rendered_height);
     }
 }
 
@@ -284,6 +324,15 @@ fn active_chat(view: &View) -> Option<intuigram_lib::ChatId> {
     view.active_chat
         .and_then(|index| view.chats.get(index))
         .map(|chat| chat.id)
+}
+
+fn messages_group(previous: &MessageView, current: &MessageView) -> bool {
+    previous.sender == current.sender
+        && previous.direction == current.direction
+        && previous.details.date_label == current.details.date_label
+        && previous.details.service.is_none()
+        && current.details.service.is_none()
+        && current.details.forwarded_from.is_none()
 }
 
 fn album_position(view: &View, index: usize, album: Option<i64>) -> media::AlbumPosition {

@@ -24,6 +24,47 @@ fn portrait_images_reserve_only_their_aspect_fitted_cells() {
 }
 
 #[test]
+fn oversized_inline_image_renders_visible_rows() {
+    let mut current = image_message_view();
+    current.media_previews = vec![intuigram_lib::MediaPreviewView {
+        chat: ChatId(10),
+        message: MessageId(40),
+        image: intuigram_lib::InlineImage::from_rgba(1, 1, vec![255, 0, 0, 255])
+            .expect("fixture pixels should match their dimensions"),
+    }];
+
+    let (frame, graphics) =
+        render_test_frame_with_graphics(&current, 100, 18, GraphicsProtocol::KittyUnicode);
+
+    assert_eq!(
+        graphics.requests().len(),
+        1,
+        "the visible part of an oversized inline image must not be blank"
+    );
+    let transcript = frame
+        .semantics
+        .iter()
+        .find(|node| node.role == SemanticRole::Transcript)
+        .expect("the active Chat should have a Transcript");
+    let request = &graphics.requests()[0];
+    let media = frame
+        .semantics
+        .iter()
+        .find(|node| node.role == SemanticRole::MediaCard)
+        .expect("the loaded image should have a Media Card");
+    assert!(request.size.rows < 12);
+    assert!(request.y >= transcript.bounds.y);
+    assert!(
+        request.y.saturating_add(request.size.rows) <= transcript.bounds.bottom(),
+        "the partial inline image must stay inside the Transcript"
+    );
+    assert!(
+        media.bounds.y <= request.y && request.y < media.bounds.bottom(),
+        "the partial inline image must stay inside its Media Card target"
+    );
+}
+
+#[test]
 fn image_popup_uses_larger_terminal_placement() {
     let mut current = image_message_view();
     current.media_previews = vec![intuigram_lib::MediaPreviewView {

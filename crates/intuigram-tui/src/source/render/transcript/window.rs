@@ -11,7 +11,7 @@ pub(super) fn transcript_window(
     let active = active.unwrap_or(heights.len() - 1).min(heights.len() - 1);
     let mut start = active;
     let mut before_height = 0_u16;
-    let before_budget = available / 3;
+    let before_budget = (available / 3).min(available.saturating_sub(heights[active]));
     while start > 0 {
         let height = heights[start - 1];
         if before_height.saturating_add(height) > before_budget {

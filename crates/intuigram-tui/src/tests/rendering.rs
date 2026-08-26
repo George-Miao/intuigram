@@ -59,6 +59,66 @@ fn transcript_keeps_media_card_fallback_visible_beside_a_caption() {
 }
 
 #[test]
+fn oversized_message_renders_visible_content() {
+    let mut current = view(Vec::new());
+    current.chats = vec![ChatView {
+        id: ChatId(10),
+        title: "Intuigram".to_owned(),
+        preview: String::new(),
+        preview_sender: None,
+        preview_sender_peer: None,
+        preview_timestamp: String::new(),
+        status: String::new(),
+        unread: 0,
+        pinned: false,
+        can_pin_messages: true,
+        has_topics: false,
+        has_direct_messages: false,
+        kind: ChatKind::Private,
+        folders: vec![0],
+    }];
+    current.active_chat = Some(0);
+    current.messages = vec![
+        MessageView {
+            id: MessageId(0),
+            sender: "Lin".to_owned(),
+            body: "earlier message".to_owned(),
+            timestamp: "11:59".to_owned(),
+            direction: MessageDirection::Incoming,
+            delivery: DeliveryState::Read,
+            reply_to: None,
+            details: MessageDetails::default(),
+        },
+        MessageView {
+            id: MessageId(1),
+            sender: "Lin".to_owned(),
+            body: (0..40)
+                .map(|line| format!("oversized message line {line:02}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            timestamp: "12:00".to_owned(),
+            direction: MessageDirection::Incoming,
+            delivery: DeliveryState::Read,
+            reply_to: None,
+            details: MessageDetails::default(),
+        },
+    ];
+
+    let frame = render_test_frame(&current, 100, 24);
+    let rendered = frame
+        .buffer
+        .content
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect::<String>();
+
+    assert!(
+        rendered.contains("oversized message line 39"),
+        "the visible part of an oversized Message must not be blank"
+    );
+}
+
+#[test]
 fn terminal_canvas_inherits_the_default_background() {
     let backend = TestBackend::new(100, 24);
     let mut terminal = Terminal::new(backend).expect("test terminal should initialize");
