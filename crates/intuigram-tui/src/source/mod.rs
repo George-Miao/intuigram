@@ -15,9 +15,9 @@ use crossterm::terminal::{
 };
 use futures_util::{Stream, StreamExt};
 use intuigram_lib::{
-    Action, ActivationTarget, ChatId, ChatKind, ChatLoadingState, ChatView, ComposerMovement,
-    ConnectionState, DeliveryState, Focus, Intent, MessageDirection, MessageId, MessageView,
-    ScrollDirection, ScrollTarget, SearchScope, TextEntityKind, TopicId, View,
+    Action, ActivationTarget, ChatId, ChatKind, ChatLoadingState, ChatView, ComposerDeletion,
+    ComposerMovement, ConnectionState, DeliveryState, Focus, Intent, MessageDirection, MessageId,
+    MessageView, ScrollDirection, ScrollTarget, SearchScope, TextEntityKind, TopicId, View,
 };
 use qrcode::render::unicode::Dense1x2;
 use qrcode::types::Color as QrColor;
@@ -35,6 +35,7 @@ use crate::recovery::{self, RecoveryView};
 
 mod action_presentation;
 mod avatar;
+mod composer_input;
 mod composer_wrap;
 mod effort;
 mod events;
@@ -53,6 +54,7 @@ mod view_mode;
 
 use action_presentation::{action_label_width, push_action_label};
 use avatar::{avatar_block, avatar_spans, avatar_width, visible_avatar_peers};
+use composer_input::resolve_composer_key;
 use effort::effort_spans;
 pub use events::*;
 pub use graphics::Error as GraphicsError;
@@ -239,13 +241,13 @@ const BINDINGS: &[Binding] = &[
         false,
     ),
     binding(
-        KeyChord::alt(Key::Left),
+        KeyChord::alt_shift(Key::Left),
         "Previous Attachment",
         Action::PreviousAttachment,
         false,
     ),
     binding(
-        KeyChord::alt(Key::Right),
+        KeyChord::alt_shift(Key::Right),
         "Next Attachment",
         Action::NextAttachment,
         false,

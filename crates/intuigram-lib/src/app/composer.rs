@@ -5,13 +5,29 @@ impl App {
         self.view.composer.cursor = cursor.saturating_add(text.len());
     }
 
-    pub(super) fn backspace_composer(&mut self) {
-        let cursor = valid_cursor(&self.view.composer.text, self.view.composer.cursor);
-        let Some(previous) = previous_boundary(&self.view.composer.text, cursor) else {
+    pub(super) fn delete_composer_text(&mut self, deletion: ComposerDeletion) {
+        if self.view.focus != Focus::Composer {
             return;
+        }
+        let text = &self.view.composer.text;
+        let cursor = valid_cursor(text, self.view.composer.cursor);
+        let (start, end) = match deletion {
+            ComposerDeletion::PreviousCharacter => {
+                (previous_boundary(text, cursor).unwrap_or(cursor), cursor)
+            }
+            ComposerDeletion::NextCharacter => {
+                (cursor, next_boundary(text, cursor).unwrap_or(cursor))
+            }
+            ComposerDeletion::PreviousWord => (previous_word_boundary(text, cursor), cursor),
+            ComposerDeletion::NextWord => (cursor, next_word_boundary(text, cursor)),
+            ComposerDeletion::LineStart => (line_start(text, cursor), cursor),
+            ComposerDeletion::LineEnd => (cursor, line_end(text, cursor)),
         };
-        self.view.composer.text.replace_range(previous..cursor, "");
-        self.view.composer.cursor = previous;
+        if start == end {
+            return;
+        }
+        self.view.composer.text.replace_range(start..end, "");
+        self.view.composer.cursor = start;
     }
 
     pub(super) fn move_composer_cursor(&mut self, movement: ComposerMovement) {
@@ -25,6 +41,10 @@ impl App {
             ComposerMovement::Right => next_boundary(text, cursor).unwrap_or(cursor),
             ComposerMovement::Up => vertical_cursor(text, cursor, false),
             ComposerMovement::Down => vertical_cursor(text, cursor, true),
+            ComposerMovement::PreviousWord => previous_word_boundary(text, cursor),
+            ComposerMovement::NextWord => next_word_boundary(text, cursor),
+            ComposerMovement::LineStart => line_start(text, cursor),
+            ComposerMovement::LineEnd => line_end(text, cursor),
         };
     }
 
@@ -120,6 +140,50 @@ fn next_boundary(text: &str, cursor: usize) -> Option<usize> {
         .nth(1)
         .map(|(index, _)| cursor.saturating_add(index))
         .or((cursor < text.len()).then_some(text.len()))
+}
+
+fn previous_word_boundary(text: &str, cursor: usize) -> usize {
+    let mut boundary = cursor;
+    let mut in_word = false;
+    for (index, character) in text[..cursor].char_indices().rev() {
+        if character.is_whitespace() {
+            if in_word {
+                break;
+            }
+        } else {
+            in_word = true;
+        }
+        boundary = index;
+    }
+    boundary
+}
+
+fn next_word_boundary(text: &str, cursor: usize) -> usize {
+    let mut boundary = cursor;
+    let mut in_word = false;
+    for (offset, character) in text[cursor..].char_indices() {
+        if character.is_whitespace() {
+            if in_word {
+                break;
+            }
+        } else {
+            in_word = true;
+        }
+        boundary = cursor
+            .saturating_add(offset)
+            .saturating_add(character.len_utf8());
+    }
+    boundary
+}
+
+fn line_start(text: &str, cursor: usize) -> usize {
+    text[..cursor].rfind('\n').map_or(0, |index| index + 1)
+}
+
+fn line_end(text: &str, cursor: usize) -> usize {
+    text[cursor..]
+        .find('\n')
+        .map_or(text.len(), |index| cursor + index)
 }
 
 fn vertical_cursor(text: &str, cursor: usize, down: bool) -> usize {

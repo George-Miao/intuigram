@@ -33,18 +33,20 @@ Movement in the Chat list immediately changes the adjacent Transcript. `Enter` o
 
 The default keys include:
 
-| Key                      | Action                                               |
-| ------------------------ | ---------------------------------------------------- |
-| `Enter`                  | Open a Chat or send the Draft and staged attachments |
-| `Shift+Enter`            | Insert a line break                                  |
-| `Ctrl+V`                 | Paste clipboard content into the Composer            |
-| `Alt+Left` / `Alt+Right` | Select a staged attachment in the Composer           |
-| `Ctrl+D`                 | Remove the selected attachment                       |
-| `Alt+Up` / `Alt+Down`    | Move between the Composer and Messages               |
-| `Ctrl+F`                 | Search the Active Chat or the active Account         |
-| `Alt+A`                  | Open context actions                                 |
-| `?`                      | Show all keys available in the current context       |
-| `Ctrl+C`                 | Quit cleanly                                         |
+| Key                                  | Action                                               |
+| ------------------------------------ | ---------------------------------------------------- |
+| `Enter`                              | Open a Chat or send the Draft and staged attachments |
+| `Shift+Enter`                        | Insert a line break                                  |
+| `Ctrl+V`                             | Paste clipboard content into the Composer            |
+| `Alt+Left` / `Alt+Right`             | Move through words in the Composer                   |
+| `Alt+Delete` / `Alt+Backspace`       | Remove the previous word in the Composer             |
+| `Alt+Shift+Left` / `Alt+Shift+Right` | Select a staged attachment                           |
+| `Ctrl+D`                             | Remove the selected attachment                       |
+| `Alt+Up` / `Alt+Down`                | Move between the Composer and Messages               |
+| `Ctrl+F`                             | Search the Active Chat or the active Account         |
+| `Alt+A`                              | Open context actions                                 |
+| `?`                                  | Show all keys available in the current context       |
+| `Ctrl+C`                             | Quit cleanly                                         |
 
 The Action Bar always shows the current context. It shows a shortcut only when its action is available.
 
@@ -52,7 +54,11 @@ The Action Bar always shows the current context. It shows a shortcut only when i
 
 The Composer accepts UTF-8 text and multiple lines. `Ctrl+V` reads rich clipboard content. Clipboard text enters the Draft. Copied files become file attachments. Clipboard images become photo attachments. Existing Draft text stays as the caption.
 
-Use `Alt+A` and select `Attach File` to stage a local path. Intuigram runs the configured external path picker when one is available. Otherwise, it opens the built-in path field. The attachment tray shows each file name, media type, and image preview or text fallback. `Alt+Left` and `Alt+Right` select an attachment. `Ctrl+D` removes only the selected attachment. `Enter` sends the Draft and all staged attachments.
+`Alt+Left` and `Ctrl+Left` move to the start of a word. `Alt+Right` and `Ctrl+Right` move to the end of a word. `Alt+Backspace`, `Alt+Delete`, `Ctrl+Backspace`, and `Ctrl+W` remove the previous word. `Ctrl+Delete` and `Alt+D` remove the next word.
+
+`Home`, `End`, `Ctrl+A`, and `Ctrl+E` move to source-line boundaries. On macOS, `Cmd+Left` and `Cmd+Right` provide the same movement. `Cmd+Backspace` and `Cmd+Delete` remove text to the source-line boundary.
+
+Use `Alt+A` and select `Attach File` to stage a local path. Intuigram runs the configured external path picker when one is available. Otherwise, it opens the built-in path field. The attachment tray shows each file name, media type, and image preview or text fallback. `Alt+Shift+Left` and `Alt+Shift+Right` select an attachment. `Ctrl+D` removes only the selected attachment. `Enter` sends the Draft and all staged attachments.
 
 `Ctrl+V` uses native clipboard services on macOS. Linux uses `wl-paste` from `wl-clipboard`. Windows rich clipboard integration is not implemented.
 

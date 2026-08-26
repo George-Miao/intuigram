@@ -1,8 +1,8 @@
 use super::{
     Action, ActivationTarget, AdapterEvent, App, Bootstrap, ChatId, ChatKind, ChatLoadingState,
-    ChatView, ConnectionState, DeliveryState, Effect, Focus, FolderView, HistoryView, Input,
-    Intent, MessageDetails, MessageDirection, MessageId, MessageView, ScrollDirection,
-    ScrollTarget, SearchScope, SelectionView, TranscriptAnchorView,
+    ChatView, ComposerDeletion, ComposerMovement, ConnectionState, DeliveryState, Effect, Focus,
+    FolderView, HistoryView, Input, Intent, MessageDetails, MessageDirection, MessageId,
+    MessageView, ScrollDirection, ScrollTarget, SearchScope, SelectionView, TranscriptAnchorView,
 };
 
 fn bootstrap() -> Bootstrap {
@@ -361,6 +361,7 @@ mod avatar_loading;
 mod channel_direct_messages;
 mod click_activation;
 mod clipboard;
+mod composer;
 mod history;
 mod link_media;
 mod location;

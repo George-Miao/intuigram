@@ -164,13 +164,20 @@ impl App {
                 } else if let Some(search) = &mut self.view.search {
                     search.query.pop();
                 } else if self.view.focus == Focus::Composer {
-                    self.backspace_composer();
+                    self.delete_composer_text(ComposerDeletion::PreviousCharacter);
                 }
                 self.draft_effect()
             }
             Intent::MoveComposerCursor(movement) => {
                 self.move_composer_cursor(movement);
                 None
+            }
+            Intent::DeleteComposer(deletion) => {
+                if self.view.focus != Focus::Composer {
+                    return None;
+                }
+                self.delete_composer_text(deletion);
+                self.draft_effect()
             }
             Intent::SetComposerCursor(cursor) => {
                 self.set_composer_cursor(cursor);

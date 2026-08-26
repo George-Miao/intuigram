@@ -97,17 +97,42 @@ pub struct ComposerView {
     pub attachments: Vec<AttachmentView>,
 }
 
-/// Direction of ordinary Composer cursor movement.
+/// Movement of the Composer insertion cursor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ComposerMovement {
     /// Move one character toward the start of the Draft.
     Left,
     /// Move one character toward the end of the Draft.
     Right,
-    /// Move to the nearest column on the previous visual source line.
+    /// Move to the nearest column on the previous source line.
     Up,
-    /// Move to the nearest column on the next visual source line.
+    /// Move to the nearest column on the next source line.
     Down,
+    /// Move to the start of the current or preceding word.
+    PreviousWord,
+    /// Move to the end of the current or following word.
+    NextWord,
+    /// Move to the start of the current source line.
+    LineStart,
+    /// Move to the end of the current source line.
+    LineEnd,
+}
+
+/// Text range removed by a Composer editing command.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ComposerDeletion {
+    /// Remove the character before the insertion cursor.
+    PreviousCharacter,
+    /// Remove the character after the insertion cursor.
+    NextCharacter,
+    /// Remove through the start of the current or preceding word.
+    PreviousWord,
+    /// Remove through the end of the current or following word.
+    NextWord,
+    /// Remove through the start of the current source line.
+    LineStart,
+    /// Remove through the end of the current source line.
+    LineEnd,
 }
 
 /// Composer attachment category.

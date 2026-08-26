@@ -183,11 +183,11 @@ fn displayed_action_bar_and_help_bindings_are_the_bindings_input_resolves() {
         Some(KeyChord::control(Key::Char('v')))
     );
     assert_eq!(
-        keymap.resolve(&composer, KeyChord::alt(Key::Left)),
+        keymap.resolve(&composer, KeyChord::alt_shift(Key::Left)),
         Some(Action::PreviousAttachment)
     );
     assert_eq!(
-        keymap.resolve(&composer, KeyChord::alt(Key::Right)),
+        keymap.resolve(&composer, KeyChord::alt_shift(Key::Right)),
         Some(Action::NextAttachment)
     );
     assert_eq!(
@@ -305,78 +305,6 @@ fn hierarchy_modifiers_resolve_only_in_their_effective_context() {
     assert!(chord_from_crossterm(CrosstermKey::Tab, KeyModifiers::NONE).is_none());
 }
 
-#[test]
-fn terminal_events_resolve_against_the_current_view() {
-    let current_view = view(vec![Action::Quit, Action::Search]);
-    let keymap = EffectiveKeymap::defaults();
-
-    assert_eq!(
-        resolve_event(
-            &keymap,
-            &current_view,
-            Event::Key(KeyEvent::new_with_kind(
-                CrosstermKey::Char('c'),
-                KeyModifiers::CONTROL,
-                KeyEventKind::Press,
-            )),
-        ),
-        Some(UiEvent::Intent(intuigram_lib::Intent::Action(Action::Quit)))
-    );
-    assert_eq!(
-        resolve_event(
-            &keymap,
-            &current_view,
-            Event::Key(KeyEvent::new_with_kind(
-                CrosstermKey::Char('f'),
-                KeyModifiers::CONTROL,
-                KeyEventKind::Press,
-            )),
-        ),
-        Some(UiEvent::Intent(intuigram_lib::Intent::Action(
-            Action::Search
-        )))
-    );
-    assert_eq!(
-        resolve_event(&keymap, &current_view, Event::Paste("hello".to_owned())),
-        Some(UiEvent::Intent(intuigram_lib::Intent::Insert(
-            "hello".to_owned()
-        )))
-    );
-    assert_eq!(
-        resolve_event(&keymap, &current_view, Event::Resize(100, 30)),
-        Some(UiEvent::Redraw)
-    );
-
-    let mut composer = view(vec![Action::Send, Action::Newline]);
-    composer.focus = Focus::Composer;
-    assert_eq!(
-        resolve_event(
-            &keymap,
-            &composer,
-            Event::Key(KeyEvent::new_with_kind(
-                CrosstermKey::Enter,
-                KeyModifiers::NONE,
-                KeyEventKind::Press,
-            )),
-        ),
-        Some(UiEvent::Intent(intuigram_lib::Intent::Action(Action::Send)))
-    );
-    assert_eq!(
-        resolve_event(
-            &keymap,
-            &composer,
-            Event::Key(KeyEvent::new_with_kind(
-                CrosstermKey::Enter,
-                KeyModifiers::SHIFT,
-                KeyEventKind::Press,
-            )),
-        ),
-        Some(UiEvent::Intent(intuigram_lib::Intent::Action(
-            Action::Newline
-        )))
-    );
-}
-
 mod accounts;
 mod avatars;
 mod channel_direct_messages;
@@ -396,5 +324,6 @@ mod qr;
 mod rendering;
 mod semantics;
 mod surface;
+mod terminal_events;
 mod transcript_refinement;
 mod unread;

@@ -86,6 +86,18 @@ impl KeyChord {
         }
     }
 
+    /// Creates an Alt- and Shift-modified key.
+    #[must_use]
+    pub const fn alt_shift(key: Key) -> Self {
+        Self {
+            key,
+            control: false,
+            shift: true,
+            alt: true,
+            super_modifier: false,
+        }
+    }
+
     /// Creates a Shift-modified key.
     #[must_use]
     pub const fn shift(key: Key) -> Self {

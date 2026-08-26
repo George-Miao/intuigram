@@ -80,6 +80,29 @@ fn attachment_action_falls_back_to_the_built_in_path_field() -> Result<()> {
 }
 
 #[test]
+fn composer_word_shortcuts_edit_at_cursor() -> Result<()> {
+    let mut app = TestSystem::builder()
+        .name("composer-word-shortcuts")
+        .telegram(
+            TelegramScenario::new()
+                .bootstrap(account("Ada").with_chat(chat(10, "Rust")))
+                .expect_load_history(10, []),
+        )
+        .start()?;
+
+    app.press(key::ENTER)?;
+    app.type_text("alpha beta")?;
+    app.press(key::ALT_LEFT)?;
+    app.type_text("X")?;
+    app.screen().composer().expect_text("alpha Xbeta")?;
+
+    app.press(key::ALT_RIGHT)?;
+    app.press(key::ALT_DELETE_KEY)?;
+    app.screen().composer().expect_text("alpha ")?;
+    app.expect_no_unhandled_work()
+}
+
+#[test]
 fn composer_attachment_tray_removes_only_the_active_item() -> Result<()> {
     let mut app = TestSystem::builder()
         .name("composer-attachment-tray")
@@ -148,7 +171,7 @@ fn composer_attachment_tray_removes_only_the_active_item() -> Result<()> {
         rows[..input].iter().any(|row| row.contains("FILE")),
         "the file attachment must show a text fallback"
     );
-    app.press(key::ALT_LEFT)?;
+    app.press(key::ALT_SHIFT_LEFT)?;
     app.press(key::REMOVE_ATTACHMENT)?;
     assert!(
         !app.screen()

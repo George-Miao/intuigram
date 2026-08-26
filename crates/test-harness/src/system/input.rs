@@ -20,6 +20,9 @@ pub mod key {
     pub const ALT_EDIT: TestKey = TestKey::AltEdit;
     pub const ALT_LEFT: TestKey = TestKey::AltLeft;
     pub const ALT_RIGHT: TestKey = TestKey::AltRight;
+    pub const ALT_SHIFT_LEFT: TestKey = TestKey::AltShiftLeft;
+    pub const ALT_SHIFT_RIGHT: TestKey = TestKey::AltShiftRight;
+    pub const ALT_DELETE_KEY: TestKey = TestKey::AltDeleteKey;
     pub const ALT_DELETE: TestKey = TestKey::AltDelete;
     pub const ALT_FORWARD: TestKey = TestKey::AltForward;
     pub const ALT_REACT: TestKey = TestKey::AltReact;
@@ -71,6 +74,9 @@ pub enum TestKey {
     AltDown,
     AltLeft,
     AltRight,
+    AltShiftLeft,
+    AltShiftRight,
+    AltDeleteKey,
     AltEdit,
     AltDelete,
     AltForward,
@@ -119,6 +125,9 @@ impl TestKey {
             Self::AltDown => (KeyCode::Down, KeyModifiers::ALT),
             Self::AltLeft => (KeyCode::Left, KeyModifiers::ALT),
             Self::AltRight => (KeyCode::Right, KeyModifiers::ALT),
+            Self::AltShiftLeft => (KeyCode::Left, KeyModifiers::ALT | KeyModifiers::SHIFT),
+            Self::AltShiftRight => (KeyCode::Right, KeyModifiers::ALT | KeyModifiers::SHIFT),
+            Self::AltDeleteKey => (KeyCode::Delete, KeyModifiers::ALT),
             Self::AltEdit => (KeyCode::Char('e'), KeyModifiers::ALT),
             Self::AltDelete => (KeyCode::Char('d'), KeyModifiers::ALT),
             Self::AltForward => (KeyCode::Char('f'), KeyModifiers::ALT),

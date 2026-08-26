@@ -1,4 +1,6 @@
-use crate::domain::{ActivationTarget, ComposerMovement, ScrollDirection, ScrollTarget};
+use crate::domain::{
+    ActivationTarget, ComposerDeletion, ComposerMovement, ScrollDirection, ScrollTarget,
+};
 
 /// Context-sensitive actions shown by every user interface.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -198,6 +200,8 @@ pub enum Intent {
     Backspace,
     /// Move the insertion cursor without changing the Draft.
     MoveComposerCursor(ComposerMovement),
+    /// Remove a range adjacent to the Composer insertion cursor.
+    DeleteComposer(ComposerDeletion),
     /// Focus the Composer and place its cursor at a UTF-8 byte offset.
     SetComposerCursor(usize),
     /// Activate a semantic region selected by pointer input.
