@@ -21,7 +21,7 @@ fn main() {
     let runtime = match compio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("failed to start Compio runtime: {error}");
+            eprintln!("failed to start runtime: {error}");
             std::process::exit(1);
         }
     };

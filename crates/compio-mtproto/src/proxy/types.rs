@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use snafu::Snafu;
 
-/// Whether a domain target is resolved by Intuigram or by a capable proxy.
+/// Specifies whether domain targets use local or proxy DNS resolution.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum DnsStrategy {
     /// Send domain targets to the proxy without local resolution.
