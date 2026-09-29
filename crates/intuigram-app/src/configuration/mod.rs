@@ -128,7 +128,10 @@ pub(super) fn prompt(label: &str, field: &'static str) -> Result<String> {
     Ok(value)
 }
 
-pub(super) fn platform_defaults(config_override: Option<PathBuf>) -> Result<PlatformDefaults> {
+pub(super) fn platform_defaults(
+    config_override: Option<PathBuf>,
+    overrides: &Overrides,
+) -> Result<PlatformDefaults> {
     let config = match config_override {
         Some(path) => path,
         None => dirs::config_dir()
@@ -137,14 +140,21 @@ pub(super) fn platform_defaults(config_override: Option<PathBuf>) -> Result<Plat
             })?
             .join("intuigram"),
     };
-    let data = dirs::data_dir()
-        .context(MissingPlatformDirectorySnafu { kind: "data" })?
-        .join("intuigram");
-    let cache = dirs::cache_dir()
-        .context(MissingPlatformDirectorySnafu { kind: "cache" })?
-        .join("intuigram");
-    let downloads =
-        dirs::download_dir().context(MissingPlatformDirectorySnafu { kind: "downloads" })?;
+    let data = overrides
+        .data
+        .clone()
+        .or_else(|| dirs::data_dir().map(|path| path.join("intuigram")))
+        .context(MissingPlatformDirectorySnafu { kind: "data" })?;
+    let cache = overrides
+        .cache
+        .clone()
+        .or_else(|| dirs::cache_dir().map(|path| path.join("intuigram")))
+        .context(MissingPlatformDirectorySnafu { kind: "cache" })?;
+    let downloads = overrides
+        .downloads
+        .clone()
+        .or_else(dirs::download_dir)
+        .context(MissingPlatformDirectorySnafu { kind: "downloads" })?;
     Ok(PlatformDefaults {
         config,
         data,

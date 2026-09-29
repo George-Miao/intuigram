@@ -10,15 +10,16 @@ pub(super) async fn run_async(arguments: Arguments) -> Result<()> {
         account,
         test_connection,
     } = global;
-    let defaults = platform_defaults(config_path.clone())?;
+    let overrides = Overrides {
+        data,
+        cache,
+        downloads,
+        media_cache_bytes: None,
+    };
+    let defaults = platform_defaults(config_path, &overrides)?;
     let config_directory = defaults.config.clone();
     let config = ConfigLoader::new(defaults)
-        .with_overrides(Overrides {
-            data,
-            cache,
-            downloads,
-            media_cache_bytes: None,
-        })
+        .with_overrides(overrides)
         .load()
         .context(LoadConfigurationSnafu)?;
     logging::initialize(&config.log_path()).context(InitializeLoggingSnafu)?;

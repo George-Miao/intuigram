@@ -112,6 +112,8 @@ INTUIGRAM_TELEGRAM__API_HASH=your-api-hash \
 intuigram
 ```
 
+Use `--config-dir`, `--data-dir`, `--cache-dir`, and `--downloads-dir` to set directory paths. Each option works even when the platform does not provide the corresponding directory. Command-line paths have priority over configuration files and environment variables.
+
 The example configuration describes connection routes, file logging, Media Cache limits, view density, external path pickers, Local Lock, and platform-directory overrides. By default, Intuigram appends diagnostics to `<data>/intuigram/intuigram.log`. You can set a different destination:
 
 ```toml

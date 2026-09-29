@@ -16,6 +16,16 @@ fn intuigram_with_proxy(variable: &str, value: &str, intuigram_proxy: Option<&st
             .join("data")
             .to_str()
             .expect("temporary data path should be UTF-8"),
+        "--cache-dir",
+        root.path()
+            .join("cache")
+            .to_str()
+            .expect("temporary cache path should be UTF-8"),
+        "--downloads-dir",
+        root.path()
+            .join("downloads")
+            .to_str()
+            .expect("temporary downloads path should be UTF-8"),
         "--test-connection",
     ]);
     for variable in [

@@ -54,18 +54,27 @@ fn account_list_empty_store_succeeds() {
     let data = root.path().join("data");
     let cache = root.path().join("cache");
     let downloads = root.path().join("downloads");
-    let output = intuigram(&[
-        "--config-dir",
-        config.to_str().expect("temporary path should be UTF-8"),
-        "--data-dir",
-        data.to_str().expect("temporary path should be UTF-8"),
-        "--cache-dir",
-        cache.to_str().expect("temporary path should be UTF-8"),
-        "--downloads-dir",
-        downloads.to_str().expect("temporary path should be UTF-8"),
-        "account",
-        "list",
-    ]);
-    assert!(output.status.success());
+    let output = Command::new(env!("CARGO_BIN_EXE_intuigram"))
+        .env("HOME", root.path())
+        .env("XDG_CONFIG_HOME", root.path().join("platform-config"))
+        .args([
+            "--config-dir",
+            config.to_str().expect("temporary path should be UTF-8"),
+            "--data-dir",
+            data.to_str().expect("temporary path should be UTF-8"),
+            "--cache-dir",
+            cache.to_str().expect("temporary path should be UTF-8"),
+            "--downloads-dir",
+            downloads.to_str().expect("temporary path should be UTF-8"),
+            "account",
+            "list",
+        ])
+        .output()
+        .expect("Intuigram should run");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(output.stdout.is_empty());
 }
