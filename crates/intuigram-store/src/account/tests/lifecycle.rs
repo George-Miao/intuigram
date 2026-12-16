@@ -163,12 +163,46 @@ fn promotion_never_replaces_an_existing_account_database() {
     let pending =
         AccountDatabase::begin_login(&layout).expect("pending login database should open");
 
-    assert!(pending.finish_login(&layout, account).is_err());
+    assert!(matches!(
+        pending.finish_login(&layout, account),
+        Err(crate::Error::AccountAlreadyExists { .. })
+    ));
     assert_eq!(
         fs::read(target).expect("existing account fixture should remain"),
         b"existing account"
     );
     assert!(layout.pending_database().exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_stores_protect_existing_files_and_sidecars() {
+    use rightkit_fs::private::{is_owner_only, is_owner_only_strict};
+
+    let temporary = tempdir().expect("temporary directory should be created");
+    let layout = StoreLayout::new(temporary.path().join("intuigram"));
+    let directory = layout.data_directory();
+    fs::create_dir(directory).expect("fixture directory should be created");
+    let global = layout.global_database();
+    let pending = layout.pending_database();
+    for path in [&global, &pending] {
+        fs::File::create(path).expect("existing database should be reserved");
+    }
+
+    let _global = crate::GlobalDatabase::open(&layout).expect("global database should open");
+    let _pending = AccountDatabase::begin_login(&layout).expect("pending database should open");
+    assert!(is_owner_only_strict(directory).expect("directory DACL should be readable"));
+    for path in [&global, &pending] {
+        assert!(is_owner_only_strict(path).expect("database DACL should be readable"));
+    }
+
+    let mut writer = Connection::open(pending).expect("pending database should reopen");
+    let transaction = writer.transaction().expect("transaction should start");
+    transaction
+        .pragma_update(None, "user_version", 1)
+        .expect("SQLite should create a rollback journal");
+    let journal = directory.join(".pending.db-journal");
+    assert!(is_owner_only(&journal).expect("journal DACL should be readable"));
 }
 
 #[test]

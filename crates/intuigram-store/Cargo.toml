@@ -12,6 +12,9 @@ snafu.workspace = true
 sha2.workspace = true
 zeroize.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+rightkit-fs = { workspace = true, features = ["fs"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 

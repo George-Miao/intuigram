@@ -1,36 +1,20 @@
 pub(super) fn prepare_data_directory(database: &Path) -> Result<()> {
     let directory = database.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(directory).context(CreateDataDirectorySnafu {
+    #[cfg(not(windows))]
+    std::fs::create_dir_all(directory).context(CreateDataDirectorySnafu {
         path: directory.to_path_buf(),
     })?;
     protect_path(directory, true)
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(super) fn protect_path(path: &Path, directory: bool) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let mode = if directory { 0o700 } else { 0o600 };
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).context(ProtectDataPathSnafu {
-        path: path.to_path_buf(),
-    })
+    crate::filesystem::protect(path, directory).context(ProtectDataPathSnafu { path })
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub(super) fn protect_path(_path: &Path, _directory: bool) -> Result<()> {
     UnsupportedPermissionsSnafu.fail()
-}
-
-#[cfg(any(unix, target_os = "wasi"))]
-pub(super) fn promote_without_replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    use rustix::fs::{CWD, RenameFlags, renameat_with};
-
-    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(std::io::Error::from)
-}
-
-#[cfg(not(any(unix, target_os = "wasi")))]
-pub(super) fn promote_without_replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::rename(from, to)
 }
 
 pub(super) fn run_worker(

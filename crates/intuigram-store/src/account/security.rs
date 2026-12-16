@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use snafu::{ResultExt, Snafu};
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
+use crate::filesystem::install;
 use crate::{AccountId, StoreLayout};
 
 /// Failure while converting existing Account files to Local Lock.
@@ -98,6 +99,8 @@ pub fn enable_local_lock(
         path: directory.to_path_buf(),
         source,
     })?;
+    #[cfg(windows)]
+    crate::filesystem::protect(directory, true).context(InstallSnafu { path: directory })?;
     let mut paths = Vec::new();
     for child in children {
         let path = child
@@ -141,11 +144,13 @@ pub fn local_lock_is_enabled(layout: &StoreLayout, account: AccountId) -> bool {
 }
 
 fn encrypt_file(path: &Path, key: &str, cipher: &AccountCipher) -> Result<()> {
+    #[cfg(windows)]
+    crate::filesystem::protect_existing_database(path).context(InstallSnafu { path })?;
     let encrypted = path.with_extension("local-lock-encrypted.tmp");
     let plaintext = path.with_extension("local-lock-plaintext.tmp");
     if plaintext.exists() {
         if !path.exists() && encrypted.exists() {
-            fs::rename(&encrypted, path).context(InstallSnafu {
+            install(&encrypted, path).context(InstallSnafu {
                 path: path.to_path_buf(),
             })?;
         }
@@ -195,11 +200,11 @@ fn encrypt_file(path: &Path, key: &str, cipher: &AccountCipher) -> Result<()> {
             path: encrypted.clone(),
         })?;
     drop(check);
-    fs::rename(path, &plaintext).context(InstallSnafu {
+    install(path, &plaintext).context(InstallSnafu {
         path: path.to_path_buf(),
     })?;
-    if let Err(source) = fs::rename(&encrypted, path) {
-        let _ = fs::rename(&plaintext, path);
+    if let Err(source) = install(&encrypted, path) {
+        let _ = install(&plaintext, path);
         return Err(Error::Install {
             path: path.to_path_buf(),
             source,
@@ -209,16 +214,12 @@ fn encrypt_file(path: &Path, key: &str, cipher: &AccountCipher) -> Result<()> {
     fs::remove_file(&plaintext).context(InstallSnafu { path: plaintext })
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn protect(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).context(InstallSnafu {
-        path: path.to_path_buf(),
-    })
+    crate::filesystem::protect(path, false).context(InstallSnafu { path })
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn protect(_path: &Path) -> Result<()> {
     Ok(())
 }

@@ -10,6 +10,7 @@ use super::error::{
     RecoveryResult,
 };
 use super::types::{RebuiltAccount, UniqueRecords};
+use crate::filesystem::{install, rename_without_replace};
 use crate::{AccountCipher, AccountDatabase, AccountId, StoreLayout, account};
 
 pub(super) fn rebuild(
@@ -34,7 +35,7 @@ pub(super) fn rebuild(
         backup: backup.clone(),
     })?;
     if let Err(source) = rename_without_replace(&workspace.database, &path) {
-        let _ = fs::rename(&backup, &path);
+        let _ = install(&backup, &path);
         return Err(RecoveryError::InstallRebuiltDatabase { path, source });
     }
     let database = AccountDatabase::open_with_cipher(&layout, account, cipher)
@@ -173,16 +174,4 @@ impl Drop for RebuildWorkspace {
         let _ = fs::remove_file(&self.database);
         let _ = fs::remove_dir(&self.directory);
     }
-}
-
-#[cfg(any(unix, target_os = "wasi"))]
-fn rename_without_replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    use rustix::fs::{CWD, RenameFlags, renameat_with};
-
-    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(std::io::Error::from)
-}
-
-#[cfg(not(any(unix, target_os = "wasi")))]
-fn rename_without_replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::rename(from, to)
 }

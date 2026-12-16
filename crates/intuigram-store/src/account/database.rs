@@ -28,6 +28,9 @@ impl AccountDatabase {
         Ok(
             match Self::open_with_cipher(layout, account, cipher.clone()) {
                 Ok(database) => crate::AccountOpen::Ready(database),
+                // Recovery must not bypass a failed ACL check.
+                #[cfg(windows)]
+                Err(cause @ Error::ProtectDataPath { .. }) => return Err(cause),
                 Err(cause) => crate::AccountOpen::Recovery(Box::new(
                     crate::AccountRecovery::inspect(layout, account, cipher, cause),
                 )),
@@ -60,7 +63,7 @@ impl AccountDatabase {
         self.write_account_id(account)?;
         self.stop()?;
         let pending = layout.pending_database();
-        if let Err(source) = promote_without_replace(&pending, &target) {
+        if let Err(source) = crate::filesystem::rename_without_replace(&pending, &target) {
             if source.kind() == std::io::ErrorKind::AlreadyExists {
                 return AccountAlreadyExistsSnafu { path: target }.fail();
             }

@@ -1,10 +1,10 @@
 //! Cross-Account registry persistence.
 
 use std::fs::OpenOptions;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
-use std::{fs, io};
 
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OpenFlags, params};
@@ -20,13 +20,15 @@ mod error;
 #[cfg(test)]
 mod tests;
 
-#[cfg(not(unix))]
+#[cfg(not(windows))]
+use error::CreateDataDirectorySnafu;
+#[cfg(not(any(unix, windows)))]
 use error::UnsupportedPermissionsSnafu;
 use error::{
-    BackupDatabaseSnafu, BackupNamesExhaustedSnafu, CreateDataDirectorySnafu,
-    DatabaseCheckFailedSnafu, InspectMigrationsSnafu, ListAccountsSnafu, MigrateDatabaseSnafu,
-    OpenDatabaseSnafu, ProtectDataPathSnafu, RegisterAccountSnafu, RemoveAccountSnafu,
-    RunDatabaseCheckSnafu, SpawnWorkerSnafu,
+    BackupDatabaseSnafu, BackupNamesExhaustedSnafu, DatabaseCheckFailedSnafu,
+    InspectMigrationsSnafu, ListAccountsSnafu, MigrateDatabaseSnafu, OpenDatabaseSnafu,
+    ProtectDataPathSnafu, RegisterAccountSnafu, RemoveAccountSnafu, RunDatabaseCheckSnafu,
+    SpawnWorkerSnafu,
 };
 pub use error::{Error, Result};
 
@@ -124,23 +126,19 @@ impl Drop for GlobalDatabase {
 
 fn prepare_data_directory(database: &Path) -> Result<()> {
     let directory = database.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(directory).context(CreateDataDirectorySnafu {
+    #[cfg(not(windows))]
+    std::fs::create_dir_all(directory).context(CreateDataDirectorySnafu {
         path: directory.to_path_buf(),
     })?;
     protect_path(directory, true)
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn protect_path(path: &Path, directory: bool) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let mode = if directory { 0o700 } else { 0o600 };
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).context(ProtectDataPathSnafu {
-        path: path.to_path_buf(),
-    })
+    crate::filesystem::protect(path, directory).context(ProtectDataPathSnafu { path })
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn protect_path(_path: &Path, _directory: bool) -> Result<()> {
     UnsupportedPermissionsSnafu.fail()
 }
@@ -195,11 +193,15 @@ fn remove_account(connection: &mut Connection, account: AccountId) -> Result<()>
 }
 
 fn open_and_migrate(path: &Path) -> Result<Connection> {
+    #[cfg(windows)]
+    crate::filesystem::protect_existing_database(path).context(ProtectDataPathSnafu { path })?;
     let existed = path.is_file();
     let mut connection = Connection::open(path).context(OpenDatabaseSnafu {
         path: path.to_path_buf(),
     })?;
-    protect_path(path, false)?;
+    if !cfg!(windows) || !existed {
+        protect_path(path, false)?;
+    }
     let runner = migrations::migrations::runner();
     if existed {
         let has_history: bool = connection

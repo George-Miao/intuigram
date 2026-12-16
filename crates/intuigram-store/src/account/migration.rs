@@ -3,6 +3,8 @@ pub(crate) fn open_and_migrate(
     create: bool,
     cipher: &AccountCipher,
 ) -> Result<Connection> {
+    #[cfg(windows)]
+    crate::filesystem::protect_existing_database(path).context(ProtectDataPathSnafu { path })?;
     let existed = path.is_file();
     let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
     if create {
@@ -23,7 +25,9 @@ pub(crate) fn open_and_migrate(
         .context(OpenDatabaseSnafu {
             path: path.to_path_buf(),
         })?;
-    protect_path(path, false)?;
+    if !cfg!(windows) || !existed {
+        protect_path(path, false)?;
+    }
     let runner = migrations::migrations::runner();
     if existed {
         let has_history: bool = connection

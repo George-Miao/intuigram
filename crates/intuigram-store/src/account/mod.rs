@@ -1,3 +1,4 @@
+use std::fmt;
 use std::fs::OpenOptions;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -6,7 +7,6 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::thread::{self, JoinHandle};
-use std::{fmt, fs};
 
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -33,7 +33,7 @@ mod worker;
 
 use cache_read::load_cache;
 pub use database::AccountDatabase;
-use filesystem::{prepare_data_directory, promote_without_replace, protect_path, run_worker};
+use filesystem::{prepare_data_directory, protect_path, run_worker};
 use message_write::{
     delete_messages, replace_message, save_chat_history, save_draft, save_messages, upsert_message,
 };
