@@ -1,8 +1,22 @@
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
 use tempfile::tempdir;
 
-fn intuigram_with_proxy(variable: &str, value: &str, intuigram_proxy: Option<&str>) -> Output {
+fn loopback() -> (TcpListener, SocketAddr) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("loopback proxy should bind");
+    let address = listener.local_addr().expect("proxy address should exist");
+    (listener, address)
+}
+
+fn intuigram_with_proxy(
+    variable: &str,
+    value: &str,
+    intuigram_proxy: Option<&str>,
+    listeners: &[TcpListener],
+) -> Output {
     let root = tempdir().expect("temporary root should open");
     let mut command = Command::new(env!("CARGO_BIN_EXE_intuigram"));
     command.args([
@@ -48,22 +62,45 @@ fn intuigram_with_proxy(variable: &str, value: &str, intuigram_proxy: Option<&st
         .env("INTUIGRAM_TELEGRAM__API_ID", "1")
         .env("INTUIGRAM_TELEGRAM__API_HASH", "dummy")
         .env("INTUIGRAM_CONNECTION__TIMEOUT_SECONDS", "1")
-        .env(variable, value)
-        .output()
-        .expect("Intuigram should run")
+        .env(variable, value);
+
+    let done = AtomicBool::new(false);
+    thread::scope(|scope| {
+        for listener in listeners {
+            scope.spawn(|| {
+                for stream in listener.incoming() {
+                    drop(stream.expect("proxy should accept"));
+                    if done.load(Ordering::Acquire) {
+                        break;
+                    }
+                }
+            });
+        }
+        let output = command.output();
+
+        // Wake every accept even if the CLI failed before trying a route.
+        done.store(true, Ordering::Release);
+        for listener in listeners {
+            let address = listener.local_addr().expect("proxy address should exist");
+            TcpStream::connect(address).expect("proxy should wake for shutdown");
+        }
+        output.expect("Intuigram should run")
+    })
 }
 
 #[test]
 fn generic_proxy_variables_route_telegram() {
-    for (variable, value, route) in [
-        ("all_proxy", "socks5h://127.0.0.1:9", "SOCKS5"),
-        ("ALL_PROXY", "socks5h://127.0.0.1:9", "SOCKS5"),
-        ("https_proxy", "http://127.0.0.1:9", "HTTP CONNECT"),
-        ("HTTPS_PROXY", "http://127.0.0.1:9", "HTTP CONNECT"),
-        ("http_proxy", "http://127.0.0.1:9", "HTTP CONNECT"),
-        ("HTTP_PROXY", "http://127.0.0.1:9", "HTTP CONNECT"),
+    for (variable, scheme, route) in [
+        ("all_proxy", "socks5h", "SOCKS5"),
+        ("ALL_PROXY", "socks5h", "SOCKS5"),
+        ("https_proxy", "http", "HTTP CONNECT"),
+        ("HTTPS_PROXY", "http", "HTTP CONNECT"),
+        ("http_proxy", "http", "HTTP CONNECT"),
+        ("HTTP_PROXY", "http", "HTTP CONNECT"),
     ] {
-        let output = intuigram_with_proxy(variable, value, None);
+        let (listener, proxy) = loopback();
+        let output =
+            intuigram_with_proxy(variable, &format!("{scheme}://{proxy}"), None, &[listener]);
         let stderr = String::from_utf8(output.stderr).expect("stderr should be UTF-8");
 
         assert!(
@@ -75,13 +112,11 @@ fn generic_proxy_variables_route_telegram() {
             "{variable}: {stderr}"
         );
         assert!(
-            stderr.contains(&format!("{route} 127.0.0.1:9 to 149.154.167.41:443")),
+            stderr.contains(&format!("{route} {proxy} to 149.154.167.41:443")),
             "{variable}: {stderr}"
         );
         assert!(
-            stderr.contains(&format!(
-                "{route} 127.0.0.1:9 to [2001:67c:4e8:f002::a]:443"
-            )),
+            stderr.contains(&format!("{route} {proxy} to [2001:67c:4e8:f002::a]:443")),
             "{variable}: {stderr}"
         );
         assert!(
@@ -94,29 +129,38 @@ fn generic_proxy_variables_route_telegram() {
 
 #[test]
 fn https_proxy_credentials_stay_redacted() {
+    let (listener, proxy) = loopback();
     let output = intuigram_with_proxy(
         "HTTPS_PROXY",
-        "http://proxy-user:proxy-password@127.0.0.1:9",
+        &format!("http://proxy-user:proxy-password@{proxy}"),
         None,
+        &[listener],
     );
     let stderr = String::from_utf8(output.stderr).expect("stderr should be UTF-8");
 
     assert!(!output.status.success());
-    assert!(stderr.contains("HTTP CONNECT 127.0.0.1:9"));
+    assert!(stderr.contains(&format!("HTTP CONNECT {proxy}")));
     assert!(!stderr.contains("proxy-user"));
     assert!(!stderr.contains("proxy-password"));
 }
 
 #[test]
 fn intuigram_proxy_variables_override_generic_proxy() {
+    let (generic_listener, generic) = loopback();
+    let (listener, proxy) = loopback();
     let output = intuigram_with_proxy(
         "ALL_PROXY",
-        "socks5h://127.0.0.1:8",
-        Some(r#"[{kind="http-connect",host="127.0.0.1",port=9}]"#),
+        &format!("socks5h://{generic}"),
+        Some(&format!(
+            r#"[{{kind="http-connect",host="{}",port={}}}]"#,
+            proxy.ip(),
+            proxy.port()
+        )),
+        &[generic_listener, listener],
     );
     let stderr = String::from_utf8(output.stderr).expect("stderr should be UTF-8");
 
     assert!(!output.status.success());
-    assert!(stderr.contains("HTTP CONNECT 127.0.0.1:9"));
-    assert!(!stderr.contains("SOCKS5 127.0.0.1:8"));
+    assert!(stderr.contains(&format!("HTTP CONNECT {proxy}")));
+    assert!(!stderr.contains(&format!("SOCKS5 {generic}")));
 }
