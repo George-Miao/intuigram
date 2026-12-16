@@ -3,7 +3,7 @@ use std::fmt;
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use snafu::{OptionExt, ResultExt, Snafu};
-use url::Url;
+use url::{Host, Url};
 
 /// Ordered proxy policy for Telegram connections.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -162,7 +162,13 @@ pub(crate) fn environment_proxy(value: &str) -> Result<Proxy, ProxyEnvironmentEr
     if !matches!(url.path(), "" | "/") || url.query().is_some() || url.fragment().is_some() {
         return UnexpectedComponentsSnafu.fail();
     }
-    let host = url.host_str().context(MissingHostSnafu)?.to_owned();
+    // URL syntax brackets IPv6 literals, but proxy routes store the port
+    // separately.
+    let host = match url.host().context(MissingHostSnafu)? {
+        Host::Domain(name) => name.to_owned(),
+        Host::Ipv4(address) => address.to_string(),
+        Host::Ipv6(address) => address.to_string(),
+    };
     let auth = authentication(&url)?;
 
     match url.scheme() {
@@ -223,6 +229,17 @@ mod tests {
                 auth: None,
                 dns: DnsStrategy::Remote,
             } if host == "proxy.example"
+        ));
+    }
+
+    #[test]
+    fn ipv6_environment_proxy_keeps_bare_address() {
+        let proxy =
+            environment_proxy("socks5h://[2001:db8::1]:1081").expect("IPv6 proxy URL should parse");
+
+        assert!(matches!(
+            proxy,
+            Proxy::Socks5 { host, port: 1081, .. } if host == "2001:db8::1"
         ));
     }
 
