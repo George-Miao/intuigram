@@ -50,12 +50,16 @@ impl GraphicsWorker {
     }
 
     pub(crate) fn request(&mut self, requests: &[GraphicsRequest]) -> Result<()> {
+        // Only collect earlier frames. A fast worker can finish the new job
+        // before the terminal draws its first placeholders.
+        if self.in_flight {
+            self.poll_with_noop();
+        }
         self.desired = requests.to_vec();
         self.dispatch()
     }
 
     pub(crate) fn take_output(&mut self) -> Result<Option<Vec<u8>>> {
-        self.poll_with_noop();
         let Some(reply) = self.ready.take() else {
             return Ok(None);
         };

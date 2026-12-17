@@ -1973,6 +1973,7 @@ dependencies = [
  "keyring",
  "pbkdf2",
  "rich-clipboard",
+ "rightkit-fs",
  "rpassword",
  "serde",
  "serde_json",
@@ -2021,6 +2022,7 @@ name = "intuigram-store"
 version = "0.1.0"
 dependencies = [
  "refinery",
+ "rightkit-fs",
  "rusqlite",
  "rustix",
  "sha2 0.11.0",
@@ -3234,6 +3236,17 @@ dependencies = [
  "compio",
  "image",
  "snafu",
+]
+
+[[package]]
+name = "rightkit-fs"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0371c26396e93b4f4ff605864f3b76fb0d5a9873f2b17e37a84e30e137cad92f"
+dependencies = [
+ "libc",
+ "thiserror 2.0.19",
+ "zeroize",
 ]
 
 [[package]]

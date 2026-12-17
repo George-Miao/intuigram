@@ -1,6 +1,7 @@
 //! Durable, account-isolated storage for Intuigram.
 
 mod account;
+mod filesystem;
 mod global;
 mod layout;
 mod lifecycle;

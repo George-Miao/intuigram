@@ -76,6 +76,8 @@ Tagged releases provide archives for Linux x86-64, macOS Apple Silicon, and Wind
 
 ### Compile from source
 
+On Windows, use Rust 1.98 or newer.
+
 Run these commands from a source checkout:
 
 ```sh

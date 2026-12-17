@@ -89,11 +89,14 @@ pub enum RecoveryError {
     },
 
     /// The original database could not be moved to its recovery backup.
-    #[snafu(display(
-        "failed to preserve original Account database {} at {}",
-        path.display(),
-        backup.display()
-    ))]
+    #[snafu(
+        visibility(pub(super)),
+        display(
+            "failed to preserve original Account database {} at {}",
+            path.display(),
+            backup.display()
+        )
+    )]
     PreserveOriginal {
         /// Original Account path.
         path: PathBuf,
@@ -102,6 +105,7 @@ pub enum RecoveryError {
         backup: PathBuf,
 
         /// Filesystem failure.
+        #[snafu(source(from(crate::filesystem::Error, std::io::Error::from)))]
         source: std::io::Error,
     },
 

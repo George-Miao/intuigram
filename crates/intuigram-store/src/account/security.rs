@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use snafu::{ResultExt, Snafu};
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
+use crate::filesystem::{install, is_backup, same_name};
 use crate::{AccountId, StoreLayout};
 
 /// Failure while converting existing Account files to Local Lock.
@@ -20,6 +21,19 @@ pub enum Error {
     /// A stale migration workspace must be inspected rather than overwritten.
     #[snafu(display("Local Lock migration workspace already exists at {}", path.display()))]
     WorkspaceExists { path: PathBuf },
+
+    /// The directory containing the Account database could not be read.
+    #[snafu(display("failed to inspect Local Lock data directory {}", path.display()))]
+    Inspect { path: PathBuf, source: io::Error },
+
+    /// Owner-only access could not be enforced during Local Lock migration.
+    #[snafu(visibility, display("failed to protect Local Lock data path {}", path.display()))]
+    Protect {
+        path: PathBuf,
+
+        #[snafu(source(from(crate::filesystem::Error, io::Error::from)))]
+        source: io::Error,
+    },
 
     /// SQLCipher could not export or validate an Account file.
     #[snafu(display("failed to encrypt Account file {}", path.display()))]
@@ -93,32 +107,43 @@ pub fn enable_local_lock(
     let key = cipher.key_literal().ok_or(Error::MissingKey)?;
     let database = layout.account_database(account);
     let directory = layout.data_directory();
-    let prefix = format!("{}.db", account.get());
-    let children = fs::read_dir(directory).map_err(|source| Error::Install {
-        path: directory.to_path_buf(),
-        source,
+    let name = database.file_name().expect("Account databases have a name");
+    let prefix = name.as_encoded_bytes();
+    #[cfg(windows)]
+    crate::filesystem::protect_restored_account(&database).with_context(|error| ProtectSnafu {
+        path: error.path().to_owned(),
     })?;
-    let mut paths = Vec::new();
+    let children = fs::read_dir(directory).context(InspectSnafu { path: directory })?;
+    let mut primary = None;
+    let mut backups = Vec::new();
     for child in children {
-        let path = child
-            .map_err(|source| Error::Install {
-                path: directory.to_path_buf(),
-                source,
-            })?
-            .path();
-        if path.file_name().is_some_and(|name| {
-            let name = name.to_string_lossy();
-            name == prefix || (name.starts_with(&format!("{prefix}.")) && name.ends_with(".bak"))
-        }) {
-            paths.push(path);
+        let entry = child.context(InspectSnafu { path: directory })?;
+        let name = entry.file_name();
+        if same_name(name.as_encoded_bytes(), prefix) {
+            primary = Some(entry.path());
+        } else if is_backup(name.as_encoded_bytes(), prefix) {
+            backups.push(entry.path());
         }
     }
-    paths.sort_by_key(|path| (*path != database, path.clone()));
-    for path in paths {
-        encrypt_file(&path, &key, cipher)?;
+    // SQLite may still need the WAL of an already encrypted or missing
+    // database. Only the plaintext source we replaced is obsolete.
+    if let Some(primary) = primary
+        && encrypt_file(&primary, &key, cipher)?
+    {
+        remove_plaintext_sidecars(&primary)?;
     }
+    backups.sort_unstable();
+    for backup in backups {
+        encrypt_file(&backup, &key, cipher)?;
+    }
+    Ok(())
+}
+
+fn remove_plaintext_sidecars(primary: &Path) -> Result<()> {
     for suffix in ["-wal", "-shm"] {
-        let sidecar = directory.join(format!("{prefix}{suffix}"));
+        let mut sidecar = primary.as_os_str().to_owned();
+        sidecar.push(suffix);
+        let sidecar = PathBuf::from(sidecar);
         match fs::remove_file(&sidecar) {
             Ok(()) => {}
             Err(source) if source.kind() == io::ErrorKind::NotFound => {}
@@ -140,18 +165,20 @@ pub fn local_lock_is_enabled(layout: &StoreLayout, account: AccountId) -> bool {
     path.is_file() && !is_plaintext(&path)
 }
 
-fn encrypt_file(path: &Path, key: &str, cipher: &AccountCipher) -> Result<()> {
+// Returns true only if this invocation replaced a plaintext database.
+fn encrypt_file(path: &Path, key: &str, cipher: &AccountCipher) -> Result<bool> {
     let encrypted = path.with_extension("local-lock-encrypted.tmp");
     let plaintext = path.with_extension("local-lock-plaintext.tmp");
     if plaintext.exists() {
         if !path.exists() && encrypted.exists() {
-            fs::rename(&encrypted, path).context(InstallSnafu {
-                path: path.to_path_buf(),
-            })?;
+            install(&encrypted, path)
+                .map_err(io::Error::from)
+                .context(InstallSnafu { path })?;
         }
         if path.exists() && !is_plaintext(path) && !encrypted.exists() {
             protect(path)?;
-            return fs::remove_file(&plaintext).context(InstallSnafu { path: plaintext });
+            fs::remove_file(&plaintext).context(InstallSnafu { path: plaintext })?;
+            return Ok(false);
         }
         return WorkspaceExistsSnafu { path: plaintext }.fail();
     }
@@ -159,7 +186,7 @@ fn encrypt_file(path: &Path, key: &str, cipher: &AccountCipher) -> Result<()> {
         return WorkspaceExistsSnafu { path: encrypted }.fail();
     }
     if !is_plaintext(path) {
-        return Ok(());
+        return Ok(false);
     }
     let connection = Connection::open(path).context(EncryptSnafu {
         path: path.to_path_buf(),
@@ -195,30 +222,27 @@ fn encrypt_file(path: &Path, key: &str, cipher: &AccountCipher) -> Result<()> {
             path: encrypted.clone(),
         })?;
     drop(check);
-    fs::rename(path, &plaintext).context(InstallSnafu {
-        path: path.to_path_buf(),
-    })?;
-    if let Err(source) = fs::rename(&encrypted, path) {
-        let _ = fs::rename(&plaintext, path);
+    install(path, &plaintext)
+        .map_err(io::Error::from)
+        .context(InstallSnafu { path })?;
+    if let Err(source) = install(&encrypted, path) {
+        let _ = install(&plaintext, path);
         return Err(Error::Install {
             path: path.to_path_buf(),
-            source,
+            source: source.into(),
         });
     }
     protect(path)?;
-    fs::remove_file(&plaintext).context(InstallSnafu { path: plaintext })
+    fs::remove_file(&plaintext).context(InstallSnafu { path: plaintext })?;
+    Ok(true)
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn protect(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).context(InstallSnafu {
-        path: path.to_path_buf(),
-    })
+    crate::filesystem::protect(path, false).context(ProtectSnafu { path })
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn protect(_path: &Path) -> Result<()> {
     Ok(())
 }

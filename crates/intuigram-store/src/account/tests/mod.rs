@@ -15,8 +15,23 @@ mod offline_media;
 mod outbox;
 mod pinned;
 mod saved_dialogs;
+mod sidecars;
 mod specialized;
 mod topics;
+
+#[cfg(windows)]
+fn grant_read(path: &std::path::Path) {
+    use std::process::Command;
+
+    rightkit_fs::restrict_owner_only(path).expect("fixture should not inherit");
+    let status = Command::new("icacls.exe")
+        .arg(path)
+        .args(["/grant", "*S-1-1-0:R"])
+        .status()
+        .expect("icacls should set an explicit Everyone grant");
+    assert!(status.success());
+    assert!(!rightkit_fs::private::is_owner_only(path).expect("fixture DACL should be readable"));
+}
 
 #[test]
 fn version_three_chats_receive_safe_pin_permission_defaults() {

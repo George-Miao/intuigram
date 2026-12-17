@@ -28,6 +28,7 @@ pub enum Error {
         path: PathBuf,
 
         /// Underlying filesystem failure.
+        #[snafu(source(from(crate::filesystem::Error, io::Error::from)))]
         source: io::Error,
     },
 
