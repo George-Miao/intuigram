@@ -3,6 +3,10 @@ pub(crate) fn open_and_migrate(
     create: bool,
     cipher: &AccountCipher,
 ) -> Result<Connection> {
+    #[cfg(windows)]
+    crate::filesystem::protect_account(path).with_context(|error| ProtectDataPathSnafu {
+        path: error.path().to_owned(),
+    })?;
     let existed = path.is_file();
     let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
     if create {
@@ -23,7 +27,9 @@ pub(crate) fn open_and_migrate(
         .context(OpenDatabaseSnafu {
             path: path.to_path_buf(),
         })?;
-    protect_path(path, false)?;
+    if !cfg!(windows) || !existed {
+        protect_path(path, false)?;
+    }
     let runner = migrations::migrations::runner();
     if existed {
         let has_history: bool = connection
@@ -105,6 +111,14 @@ pub(super) fn create_backup(source: &Connection, path: &Path) -> Result<PathBuf>
                 });
             }
         }
+        #[cfg(windows)]
+        crate::filesystem::protect_existing_database(&backup).with_context(|error| {
+            ProtectDataPathSnafu {
+                path: error.path().to_owned(),
+            }
+        })?;
+        #[cfg(not(windows))]
+        protect_path(&backup, false)?;
         let mut destination =
             Connection::open_with_flags(&backup, OpenFlags::SQLITE_OPEN_READ_WRITE).context(
                 BackupDatabaseSnafu {
@@ -120,8 +134,6 @@ pub(super) fn create_backup(source: &Connection, path: &Path) -> Result<PathBuf>
                 path: path.to_path_buf(),
                 backup: backup.clone(),
             })?;
-        drop(destination);
-        protect_path(&backup, false)?;
         return Ok(backup);
     }
     BackupNamesExhaustedSnafu {

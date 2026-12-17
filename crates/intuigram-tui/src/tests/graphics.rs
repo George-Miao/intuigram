@@ -1,3 +1,7 @@
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread;
+
 use rasterm::Multiplexer;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::Rect;
@@ -300,15 +304,22 @@ fn attachment_preview_preserves_composer_cursor() {
 }
 
 fn wait_for_graphics(state: &mut TerminalFrameState) {
-    for _ in 0..100 {
-        let waker = futures_util::task::noop_waker();
-        let mut cx = std::task::Context::from_waker(&waker);
-        if state.poll_redraw(&mut cx).is_ready() {
-            return;
+    struct ThreadWake(thread::Thread);
+
+    impl Wake for ThreadWake {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
         }
-        std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    panic!("graphics worker did not complete the tiny fixture in time");
+
+    let waker = Waker::from(Arc::new(ThreadWake(thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    loop {
+        match state.poll_redraw(&mut cx) {
+            Poll::Ready(result) => return result.expect("graphics worker should return a frame"),
+            Poll::Pending => thread::park(),
+        }
+    }
 }
 
 pub(super) fn image_message_view() -> View {

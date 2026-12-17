@@ -1,6 +1,6 @@
 //! First-open Local Lock acquisition without exposing secrets to app state.
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -48,7 +48,23 @@ pub(super) enum Error {
     #[snafu(display("failed to access Local Lock passphrase salt {}", path.display()))]
     PassphraseSalt { path: PathBuf, source: io::Error },
 
-    /// A persisted passphrase salt has an unsupported length.
+    /// Owner-only access to Local Lock material could not be enforced.
+    #[cfg(windows)]
+    #[snafu(display("failed to secure Local Lock salt at {}", path.display()))]
+    ProtectSalt {
+        path: PathBuf,
+        source: rightkit_fs::FsError,
+    },
+
+    /// A pending salt could not be promoted without replacement.
+    #[cfg(windows)]
+    #[snafu(display("failed to promote Local Lock salt to {}", path.display()))]
+    PromoteSalt {
+        path: PathBuf,
+        source: rightkit_fs::FsError,
+    },
+
+    /// The stored salt is not a valid passphrase salt file.
     #[snafu(display("Local Lock passphrase salt at {} is invalid", path.display()))]
     InvalidPassphraseSalt { path: PathBuf },
 }
@@ -176,20 +192,20 @@ fn passphrase_salt(
     initializing: bool,
 ) -> Result<(Vec<u8>, bool), Error> {
     let path = salt_path(data, account);
-    if path.exists() {
-        return read_salt(&path).map(|salt| (salt, false));
+    if salt_exists(&path)? {
+        return read_salt(&path).map(|salt| (salt, account.is_none()));
     }
     if account.is_some() && !initializing {
         let pending = salt_path(data, None);
-        if pending.exists() {
+        if salt_exists(&pending)? {
             return read_salt(&pending).map(|salt| (salt, true));
         }
         return Ok((LEGACY_PASSPHRASE_SALT.to_vec(), false));
     }
-    fs::create_dir_all(data).map_err(|source| Error::PassphraseSalt {
-        path: data.to_path_buf(),
-        source,
-    })?;
+    #[cfg(windows)]
+    rightkit_fs::ensure_private_dir(data).context(ProtectSaltSnafu { path: data })?;
+    #[cfg(not(windows))]
+    fs::create_dir_all(data).context(PassphraseSaltSnafu { path: data })?;
     let mut salt = vec![0_u8; SALT_BYTES];
     getrandom::fill(&mut salt).context(GenerateKeySnafu)?;
     write_salt(&path, &salt)?;
@@ -203,11 +219,22 @@ fn salt_path(data: &Path, account: Option<AccountId>) -> PathBuf {
     )
 }
 
+fn salt_exists(path: &Path) -> Result<bool, Error> {
+    path.try_exists().context(PassphraseSaltSnafu { path })
+}
+
+#[cfg(windows)]
+fn protect_salt(path: &Path) -> Result<(), Error> {
+    if path.is_dir() {
+        return InvalidPassphraseSaltSnafu { path }.fail();
+    }
+    rightkit_fs::restrict_owner_only(path).context(ProtectSaltSnafu { path })
+}
+
 fn read_salt(path: &Path) -> Result<Vec<u8>, Error> {
-    let salt = fs::read(path).map_err(|source| Error::PassphraseSalt {
-        path: path.to_path_buf(),
-        source,
-    })?;
+    #[cfg(windows)]
+    protect_salt(path)?;
+    let salt = fs::read(path).context(PassphraseSaltSnafu { path })?;
     if salt.len() != SALT_BYTES {
         return InvalidPassphraseSaltSnafu {
             path: path.to_path_buf(),
@@ -218,44 +245,39 @@ fn read_salt(path: &Path) -> Result<Vec<u8>, Error> {
 }
 
 fn write_salt(path: &Path, salt: &[u8]) -> Result<(), Error> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path).map_err(|source| Error::PassphraseSalt {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    file.write_all(salt)
-        .map_err(|source| Error::PassphraseSalt {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    file.sync_all().map_err(|source| Error::PassphraseSalt {
-        path: path.to_path_buf(),
-        source,
-    })
+    #[cfg(windows)]
+    let mut file = rightkit_fs::create_private_new(path).context(ProtectSaltSnafu { path })?;
+    #[cfg(not(windows))]
+    let mut file = {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(path).context(PassphraseSaltSnafu { path })?
+    };
+    file.write_all(salt).context(PassphraseSaltSnafu { path })?;
+    file.sync_all().context(PassphraseSaltSnafu { path })
 }
 
 fn promote_salt(data: &Path, account: AccountId) -> Result<(), Error> {
     let pending = salt_path(data, None);
     let target = salt_path(data, Some(account));
-    if target.exists() {
+    if salt_exists(&target)? {
         if read_salt(&target)? != read_salt(&pending)? {
             return InvalidPassphraseSaltSnafu { path: target }.fail();
         }
-        return fs::remove_file(&pending).map_err(|source| Error::PassphraseSalt {
-            path: pending,
-            source,
-        });
+        return fs::remove_file(&pending).context(PassphraseSaltSnafu { path: pending });
     }
-    fs::rename(&pending, &target).map_err(|source| Error::PassphraseSalt {
-        path: target,
-        source,
-    })
+    #[cfg(windows)]
+    {
+        protect_salt(&pending)?;
+        rightkit_fs::rename_exclusive(&pending, &target).context(PromoteSaltSnafu { path: target })
+    }
+    #[cfg(not(windows))]
+    fs::rename(&pending, &target).context(PassphraseSaltSnafu { path: target })
 }
 
 pub(super) fn delete_local_lock_key(config: &Config, account: AccountId) -> Result<(), Error> {
@@ -294,6 +316,49 @@ mod tests {
                 .expect("promoted salt should load"),
             salt
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn restored_salts_are_private_before_use() {
+        use std::process::Command;
+
+        use rightkit_fs::private::{is_owner_only, is_owner_only_strict};
+
+        let temporary = tempdir().expect("temporary directory should be created");
+        let data = temporary.path();
+        let account = AccountId::new(43).expect("fixture account should be valid");
+        let (salt, _) = passphrase_salt(data, None, true).expect("pending salt should be created");
+        for owner in [None, Some(account)] {
+            let path = salt_path(data, owner);
+            assert!(is_owner_only_strict(&path).expect("new salt should have a private DACL"));
+            let status = Command::new("icacls.exe")
+                .arg(&path)
+                .args(["/grant", "*S-1-1-0:R"])
+                .status()
+                .expect("icacls should grant explicit read access");
+            assert!(status.success());
+            assert!(!is_owner_only(&path).expect("restored grant should be readable"));
+            let (restored, pending) =
+                passphrase_salt(data, Some(account), false).expect("salt should be recovered");
+            assert_eq!(restored, salt);
+            assert_eq!(pending, owner.is_none());
+            assert!(is_owner_only_strict(&path).expect("restored salt should be private"));
+            if pending {
+                promote_salt(data, account).expect("salt should promote");
+            }
+        }
+    }
+
+    #[test]
+    fn resumed_login_promotes_existing_pending_salt() {
+        let temporary = tempdir().expect("temporary directory should be created");
+        let data = temporary.path();
+        let (salt, _) = passphrase_salt(data, None, true).expect("pending salt should be created");
+        let (restored, pending) =
+            passphrase_salt(data, None, true).expect("pending salt should be reused");
+        assert_eq!(restored, salt);
+        assert!(pending);
     }
 
     #[test]

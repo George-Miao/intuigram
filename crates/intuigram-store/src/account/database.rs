@@ -21,13 +21,13 @@ impl AccountDatabase {
         account: AccountId,
         cipher: AccountCipher,
     ) -> Result<crate::AccountOpen> {
-        let path = layout.account_database(account);
-        if !path.is_file() {
-            return MissingDatabaseSnafu { path }.fail();
-        }
         Ok(
             match Self::open_with_cipher(layout, account, cipher.clone()) {
                 Ok(database) => crate::AccountOpen::Ready(database),
+                Err(cause @ Error::MissingDatabase { .. }) => return Err(cause),
+                // Recovery must not bypass a failed ACL check.
+                #[cfg(windows)]
+                Err(cause @ Error::ProtectDataPath { .. }) => return Err(cause),
                 Err(cause) => crate::AccountOpen::Recovery(Box::new(
                     crate::AccountRecovery::inspect(layout, account, cipher, cause),
                 )),
@@ -60,7 +60,8 @@ impl AccountDatabase {
         self.write_account_id(account)?;
         self.stop()?;
         let pending = layout.pending_database();
-        if let Err(source) = promote_without_replace(&pending, &target) {
+        if let Err(error) = crate::filesystem::rename_without_replace(&pending, &target) {
+            let source = std::io::Error::from(error);
             if source.kind() == std::io::ErrorKind::AlreadyExists {
                 return AccountAlreadyExistsSnafu { path: target }.fail();
             }
@@ -86,6 +87,12 @@ impl AccountDatabase {
     ) -> Result<Self> {
         let path = layout.account_database(account);
         if !path.is_file() {
+            #[cfg(windows)]
+            crate::filesystem::protect_restored_account(&path).with_context(|error| {
+                ProtectDataPathSnafu {
+                    path: error.path().to_owned(),
+                }
+            })?;
             return MissingDatabaseSnafu { path }.fail();
         }
         let database = Self::spawn(path, false, cipher)?;
